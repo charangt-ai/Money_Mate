@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "810097193255",
+    "project_id": "money-mate-8e03b",
+    "storage_bucket": "money-mate-8e03b.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:810097193255:android:cb53e2425f6a1f9e36f902",
+        "android_client_info": {
+          "package_name": "com.moneymate.money_mate"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC65Tozitj9d9lH70ExoKlZxc-srYGZ1OM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
