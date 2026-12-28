@@ -1,4 +1,5 @@
 import '../../../../core/constants/finance_enums.dart';
+import '../../../../core/utils/finance_rules.dart';
 import '../entities/borrowing_record.dart';
 
 abstract class BorrowingRepository {
@@ -19,7 +20,7 @@ abstract class BorrowingRepository {
     String? idempotencyKey,
   });
 
-  Future<void> recordRepayment({
+  Future<RepaymentSplit> recordRepayment({
     required String borrowingId,
     required int amountPaise,
     required DateTime paidAt,

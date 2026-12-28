@@ -24,6 +24,9 @@ class FirestoreBorrowingRepository implements BorrowingRepository {
   CollectionReference<Map<String, dynamic>> get _borrowingRef =>
       _userDoc.collection(AppConstants.borrowingCollection);
 
+  CollectionReference<Map<String, dynamic>> get _lendingRef =>
+      _userDoc.collection(AppConstants.lendingCollection);
+
   CollectionReference<Map<String, dynamic>> get _transactionsRef =>
       _userDoc.collection(AppConstants.transactionsCollection);
 
@@ -133,7 +136,7 @@ class FirestoreBorrowingRepository implements BorrowingRepository {
   }
 
   @override
-  Future<void> recordRepayment({
+  Future<RepaymentSplit> recordRepayment({
     required String borrowingId,
     required int amountPaise,
     required DateTime paidAt,
@@ -152,11 +155,23 @@ class FirestoreBorrowingRepository implements BorrowingRepository {
     final DocumentReference<Map<String, dynamic>> txDoc = _transactionsRef.doc(
       'borrow_rep_${repaymentDoc.id}',
     );
+    final DocumentReference<Map<String, dynamic>> excessLendDoc = _lendingRef
+        .doc('overpay_${repaymentDoc.id}');
+    final DocumentReference<Map<String, dynamic>> excessTxDoc = _transactionsRef
+        .doc('lend_${excessLendDoc.id}');
+
+    late RepaymentSplit splitResult;
 
     await _firestore.runTransaction((Transaction tx) async {
       final DocumentSnapshot<Map<String, dynamic>> existingRepayment = await tx
           .get(repaymentDoc);
-      if (existingRepayment.exists) return;
+      if (existingRepayment.exists) {
+        final int prevAmount =
+            (existingRepayment.data()?['amountPaise'] as num?)?.toInt() ??
+            amountPaise;
+        splitResult = RepaymentSplit(appliedPaise: prevAmount, excessPaise: 0);
+        return;
+      }
 
       final DocumentSnapshot<Map<String, dynamic>> borrowingSnap = await tx.get(
         borrowingDoc,
@@ -176,24 +191,26 @@ class FirestoreBorrowingRepository implements BorrowingRepository {
         repaidPaise: currentRepaid,
       );
 
-      FinanceRules.validateRepayment(
+      final RepaymentSplit split = FinanceRules.splitRepaymentWithExcess(
         repaymentPaise: amountPaise,
         outstandingPaise: outstanding,
       );
+      splitResult = split;
 
-      final int newRepaid = currentRepaid + amountPaise;
+      final int newRepaid = currentRepaid + split.appliedPaise;
       final RecordStatus newStatus = FinanceRules.deriveStatus(
         principalPaise: principal,
         repaidPaise: newRepaid,
       );
       final String contactId = (data['contactId'] as String?) ?? '';
       final String contactName = (data['contactName'] as String?) ?? '';
+      final String trimmedNote = note.trim();
 
       tx.set(repaymentDoc, <String, dynamic>{
-        'amountPaise': amountPaise,
+        'amountPaise': split.appliedPaise,
         'paidAt': Timestamp.fromDate(paidAt),
         'paymentMethod': paymentMethod.value,
-        'note': note.trim(),
+        'note': trimmedNote,
         'transactionId': txDoc.id,
         'createdAt': FieldValue.serverTimestamp(),
       });
@@ -205,18 +222,51 @@ class FirestoreBorrowingRepository implements BorrowingRepository {
 
       tx.set(txDoc, <String, dynamic>{
         'type': 'borrowing_repayment',
-        'amountPaise': amountPaise,
+        'amountPaise': split.appliedPaise,
         'occurredAt': Timestamp.fromDate(paidAt),
         'contactId': contactId,
         'contactName': contactName,
         'referenceType': 'borrowing',
         'referenceId': borrowingId,
         'paymentMethod': paymentMethod.value,
-        'description': note.trim().isNotEmpty
-            ? note.trim()
+        'description': trimmedNote.isNotEmpty
+            ? trimmedNote
             : 'Repayment paid to $contactName',
         'createdAt': FieldValue.serverTimestamp(),
       });
+
+      if (split.hasExcess) {
+        final String excessNote = trimmedNote.isNotEmpty
+            ? trimmedNote
+            : 'Excess paid on borrowing repayment (receivable from $contactName)';
+
+        tx.set(excessLendDoc, <String, dynamic>{
+          'contactId': contactId,
+          'contactName': contactName,
+          'principalAmountPaise': split.excessPaise,
+          'repaidAmountPaise': 0,
+          'date': Timestamp.fromDate(paidAt),
+          'paymentMethod': paymentMethod.value,
+          'note': excessNote,
+          'status': RecordStatus.unpaid.value,
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+
+        tx.set(excessTxDoc, <String, dynamic>{
+          'type': 'lending_given',
+          'amountPaise': split.excessPaise,
+          'occurredAt': Timestamp.fromDate(paidAt),
+          'contactId': contactId,
+          'contactName': contactName,
+          'referenceType': 'lending',
+          'referenceId': excessLendDoc.id,
+          'paymentMethod': paymentMethod.value,
+          'description': excessNote,
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+      }
     });
+
+    return splitResult;
   }
 }

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/constants/finance_enums.dart';
 import '../../../../core/services/firebase_service.dart';
+import '../../../../core/utils/finance_rules.dart';
 import '../../../authentication/domain/entities/app_user.dart';
 import '../../../authentication/presentation/providers/auth_providers.dart';
 import '../../data/repositories/firestore_lending_repository.dart';
@@ -37,7 +38,7 @@ class _EmptyLendingRepository implements LendingRepository {
   }
 
   @override
-  Future<void> recordRepayment({
+  Future<RepaymentSplit> recordRepayment({
     required String lendingId,
     required int amountPaise,
     required DateTime paidAt,

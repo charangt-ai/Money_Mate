@@ -252,5 +252,41 @@ void main() {
       expect(FinanceRules.isInMonth(d3, 2026, 12), isTrue);
       expect(FinanceRules.isInMonth(d3, 2026, 11), isFalse);
     });
+
+    test(
+      'splitRepaymentWithExcess splits ₹10,000 paid on ₹5,000 remaining into ₹5,000 applied + ₹5,000 excess',
+      () {
+        final RepaymentSplit overpay = FinanceRules.splitRepaymentWithExcess(
+          repaymentPaise: 1000000,
+          outstandingPaise: 500000,
+        );
+        expect(overpay.appliedPaise, 500000);
+        expect(overpay.excessPaise, 500000);
+        expect(overpay.hasExcess, isTrue);
+
+        final RepaymentSplit partial = FinanceRules.splitRepaymentWithExcess(
+          repaymentPaise: 300000,
+          outstandingPaise: 500000,
+        );
+        expect(partial.appliedPaise, 300000);
+        expect(partial.excessPaise, 0);
+        expect(partial.hasExcess, isFalse);
+
+        expect(
+          () => FinanceRules.splitRepaymentWithExcess(
+            repaymentPaise: 0,
+            outstandingPaise: 500000,
+          ),
+          throwsA(isA<ValidationException>()),
+        );
+        expect(
+          () => FinanceRules.splitRepaymentWithExcess(
+            repaymentPaise: 100000,
+            outstandingPaise: 0,
+          ),
+          throwsA(isA<ValidationException>()),
+        );
+      },
+    );
   });
 }

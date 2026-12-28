@@ -44,6 +44,27 @@ class FinanceRules {
     }
   }
 
+  /// Splits [repaymentPaise] into the portion applied to [outstandingPaise]
+  /// and any excess overpayment that flips the balance direction.
+  static RepaymentSplit splitRepaymentWithExcess({
+    required int repaymentPaise,
+    required int outstandingPaise,
+  }) {
+    if (repaymentPaise <= 0) {
+      throw const ValidationException(
+        'Repayment amount must be greater than zero.',
+      );
+    }
+    if (outstandingPaise <= 0) {
+      throw const ValidationException('This record is already settled.');
+    }
+    final int applied = repaymentPaise <= outstandingPaise
+        ? repaymentPaise
+        : outstandingPaise;
+    final int excess = repaymentPaise - applied;
+    return RepaymentSplit(appliedPaise: applied, excessPaise: excess);
+  }
+
   /// Derives settlement status from principal and repaid amounts.
   static RecordStatus deriveStatus({
     required int principalPaise,
@@ -188,4 +209,16 @@ class OrderAllocationResult {
 
   final String orderId;
   final int amountPaise;
+}
+
+class RepaymentSplit {
+  const RepaymentSplit({
+    required this.appliedPaise,
+    required this.excessPaise,
+  });
+
+  final int appliedPaise;
+  final int excessPaise;
+
+  bool get hasExcess => excessPaise > 0;
 }

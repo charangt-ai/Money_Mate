@@ -5,6 +5,7 @@ import '../../../../app/theme/app_theme.dart';
 import '../../../../core/constants/finance_enums.dart';
 import '../../../../core/utils/currency_formatter.dart';
 import '../../../../core/utils/date_formatter.dart';
+import '../../../../core/utils/finance_rules.dart';
 import '../../../../core/utils/validators.dart';
 import '../../../../core/widgets/status_badge.dart';
 import '../../domain/entities/borrowing_record.dart';
@@ -250,8 +251,25 @@ class _RecordBorrowingRepaymentSheetState
   bool _saving = false;
   String? _error;
 
+  int _enteredPaise = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _amountController.addListener(_onAmountChanged);
+  }
+
+  void _onAmountChanged() {
+    final int parsed =
+        CurrencyFormatter.parseRupeesToPaise(_amountController.text) ?? 0;
+    if (parsed != _enteredPaise) {
+      setState(() => _enteredPaise = parsed);
+    }
+  }
+
   @override
   void dispose() {
+    _amountController.removeListener(_onAmountChanged);
     _amountController.dispose();
     _noteController.dispose();
     super.dispose();
@@ -264,21 +282,13 @@ class _RecordBorrowingRepaymentSheetState
     );
     if (amountPaise == null) return;
 
-    if (amountPaise > widget.borrowing.remainingPaise) {
-      setState(() {
-        _error =
-            'Repayment cannot exceed remaining ${CurrencyFormatter.formatPaise(widget.borrowing.remainingPaise)}.';
-      });
-      return;
-    }
-
     setState(() {
       _saving = true;
       _error = null;
     });
 
     try {
-      await widget.ref
+      final RepaymentSplit result = await widget.ref
           .read(borrowingRepositoryProvider)
           .recordRepayment(
             borrowingId: widget.borrowing.id,
@@ -289,9 +299,13 @@ class _RecordBorrowingRepaymentSheetState
           );
       if (mounted) {
         Navigator.of(context).pop();
+        final String message = result.hasExcess
+            ? 'Settled ${CurrencyFormatter.formatPaise(result.appliedPaise)} borrowing. '
+                  '${CurrencyFormatter.formatPaise(result.excessPaise)} recorded as receivable from ${widget.borrowing.contactName}.'
+            : 'Repayment recorded.';
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(const SnackBar(content: Text('Repayment recorded.')));
+        ).showSnackBar(SnackBar(content: Text(message)));
       }
     } catch (e) {
       if (mounted) {
@@ -345,6 +359,25 @@ class _RecordBorrowingRepaymentSheetState
               ),
               validator: Validators.positiveAmount,
             ),
+            if (_enteredPaise > widget.borrowing.remainingPaise) ...<Widget>[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.secondaryContainer,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  '${CurrencyFormatter.formatPaise(widget.borrowing.remainingPaise)} will settle this borrowing, '
+                  'and the extra ${CurrencyFormatter.formatPaise(_enteredPaise - widget.borrowing.remainingPaise)} '
+                  'will be recorded as receivable from ${widget.borrowing.contactName} (Lending).',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSecondaryContainer,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
             DropdownButtonFormField<PaymentMethod>(
               initialValue: _paymentMethod,
